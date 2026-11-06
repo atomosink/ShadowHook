@@ -1,7 +1,7 @@
 # **shadowhook**
 
 ![](https://img.shields.io/badge/license-MIT-brightgreen.svg?style=flat)
-![](https://img.shields.io/badge/release-2.0.1-red.svg?style=flat)
+![](https://img.shields.io/badge/release-2.0.2-red.svg?style=flat)
 ![](https://img.shields.io/badge/Android-4.1%20--%2017-blue.svg?style=flat)
 ![](https://img.shields.io/badge/arch-armeabi--v7a%20%7C%20arm64--v8a-blue.svg?style=flat)
 
@@ -37,6 +37,11 @@
 - Supports bypassing linker namespace restrictions to query symbol addresses in `.dynsym` and `.symtab` of all ELFs in the process.
 - Compatible with CFI unwind and FP unwind in hook proxy functions and interceptor functions.
 - Licensed under the MIT license.
+
+
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 
 ## Documentation

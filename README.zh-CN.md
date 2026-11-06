@@ -1,7 +1,7 @@
 # **shadowhook**
 
 ![](https://img.shields.io/badge/license-MIT-brightgreen.svg?style=flat)
-![](https://img.shields.io/badge/release-2.0.1-red.svg?style=flat)
+![](https://img.shields.io/badge/release-2.0.2-red.svg?style=flat)
 ![](https://img.shields.io/badge/Android-4.1%20--%2017-blue.svg?style=flat)
 ![](https://img.shields.io/badge/arch-armeabi--v7a%20%7C%20arm64--v8a-blue.svg?style=flat)
 
@@ -37,6 +37,11 @@
 - 支持绕过 linker namespace 的限制，查询进程中所有 ELF 的 `.dynsym` 和 `.symtab` 中的符号地址。
 - 在 hook 代理函数和 intercept 拦截器函数中，兼容 CFI unwind 和 FP unwind。
 - 使用 MIT 许可证授权。
+
+
+## 更新日志
+
+版本发布说明见 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)。
 
 
 ## 文档
