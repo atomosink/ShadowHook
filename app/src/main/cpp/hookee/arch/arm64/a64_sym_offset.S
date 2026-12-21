@@ -27,25 +27,31 @@
 #include "asm.h"
 
 // arm64: covers PC-relative ADRP+ADD, LDR literal, LDR X17 + BR X17 patterns.
-// x0 = x0 + x1 on success (returns to caller via test_a64_helper_global).
+// arm64: covers PC-relative ADRP+ADD, LDR literal, LDR X17 + BR X17 patterns.
+// x0 = x0 + x1 on success (returns to caller via test_a64_helper_hidden_tail).
 // Offsets (bytes from start):
 //   0   adrp x9        (ADRP)
 //   4   add  x9        (ADD lo12)
 //   8   ldr  x10, lit  (LDR literal)
 //   12  ldr  x17, tgt  (LDR X17)
 //   16  br   x17       (BR X17)
-//   20  literal pool   (DATA - must NOT be hookable)
+// The literal/pointer pool lives in .data.rel.ro so the absolute pointer to
+// the hidden helper does not need a text relocation.
 ENTRY_GLOBAL_ARM(test_a64_sym_offset)
     adrp     x9, test_a64_helper_hidden_tail
     add      x9, x9, :lo12:test_a64_helper_hidden_tail
     ldr      x10, .L_a64_sym_offset_lit
     ldr      x17, .L_a64_sym_offset_tgt
     br       x17
+END(test_a64_sym_offset)
+
+.pushsection .data.rel.ro, "aw", %progbits
+.balign 8
 .L_a64_sym_offset_lit:
     .xword   0x123456789ABCDEF
 .L_a64_sym_offset_tgt:
     .xword   test_a64_helper_hidden_tail
-END(test_a64_sym_offset)
+.popsection
 
 // arm64: a small straight-line function for negative tests (bad offsets).
 //   0   add x0, x0, x1

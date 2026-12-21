@@ -21,71 +21,111 @@
 
 // Created by atomosink on 2026-11-07.
 // Instruction-boundary validation for intercepting at an arbitrary offset
-// inside a symbol (function), for both arm64 and thumb.
+// inside a symbol (function), for arm64, arm32 and thumb.
 
 #include "sh_bound.h"
 #include "shadowhook.h"
 #include "sh_errno.h"
 #include "sh_log.h"
 #ifndef __aarch64__
+#include <stdlib.h>
+#include <string.h>
 #include "arch/arm/sh_t16.h"
+#include "sh_switch.h"
 #include "sh_util.h"
+
+static bool sh_bound_is_thumb32(uint16_t opcode) {
+  int tmp = opcode >> 11u;
+  return (tmp == 0x1d) || (tmp == 0x1e) || (tmp == 0x1f);
+}
+
+static bool sh_bound_is_it(uint16_t inst) {
+  return (inst & 0xFF00u) == 0xBF00u && (inst & 0x000Fu) != 0x0000u && (inst & 0x00F0u) != 0x00F0u;
+}
 #endif
 
 int sh_bound_check(uintptr_t sym_addr, size_t sym_size, size_t offset) {
   if (0 == sym_addr) return SHADOWHOOK_ERRNO_NOT_FOUND;
-#ifndef __aarch64__
-  sym_addr &= ~(uintptr_t)1;  // clear the thumb bit of the symbol address
-#endif
   if (offset >= sym_size) {
     SH_LOG_WARN("sh_bound_check: offset %zu out of symbol size %zu", offset, sym_size);
     return SHADOWHOOK_ERRNO_BAD_OFFSET;
   }
 
 #if defined(__aarch64__)
-  // arm64: instructions are fixed 4-byte and 4-byte aligned. Boundary check
-  // is the alignment itself. The rewrite engine (sh_a64_rewrite) handles all
-  // PC-relative instructions, so any aligned instruction is safe to relocate.
+  // arm64: instructions are fixed 4-byte and 4-byte aligned. The rewrite engine
+  // (sh_a64_rewrite) handles all PC-relative instructions, so any aligned
+  // instruction is safe to relocate.
   if (0 != offset % 4) {
     SH_LOG_WARN("sh_bound_check: arm64 offset %zu not 4-byte aligned", offset);
     return SHADOWHOOK_ERRNO_BAD_OFFSET;
   }
+  if (sym_size - offset < 4) {
+    SH_LOG_WARN("sh_bound_check: arm64 offset %zu has a truncated instruction", offset);
+    return SHADOWHOOK_ERRNO_BAD_OFFSET;
+  }
   return 0;
 #else
+  if (!SH_UTIL_IS_THUMB(sym_addr)) {
+    // A32: instructions are fixed 4-byte and 4-byte aligned.
+    if (0 != offset % 4) {
+      SH_LOG_WARN("sh_bound_check: a32 offset %zu not 4-byte aligned", offset);
+      return SHADOWHOOK_ERRNO_BAD_OFFSET;
+    }
+    if (sym_size - offset < 4) {
+      SH_LOG_WARN("sh_bound_check: a32 offset %zu has a truncated instruction", offset);
+      return SHADOWHOOK_ERRNO_BAD_OFFSET;
+    }
+    return 0;
+  }
+
   // thumb (T16/T32 mixed): walk instructions linearly from the symbol start.
-  uint16_t *pc = (uint16_t *)(sym_addr + offset);  // target, thumb bit ignored here
-  uint16_t *cur = (uint16_t *)sym_addr;
+  // Read original instructions from existing hook backups so earlier hooks or
+  // intercepts in the same symbol do not skew the scan.
+  sym_addr = SH_UTIL_CLEAR_BIT0(sym_addr);
+  uint8_t *code = NULL;
+  if (offset > 0) {
+    code = (uint8_t *)malloc(offset);
+    if (NULL == code) return SHADOWHOOK_ERRNO_OOM;
+    sh_switch_read_orig_code(sym_addr, code, offset);
+  }
+
+  int r = 0;
+  size_t pos = 0;
   size_t it_block_remaining = 0;  // remaining conditional instructions of current IT block
   bool it_block_first = false;
-
-  while ((uintptr_t)cur < (uintptr_t)pc) {
-    uint16_t inst = *cur;
+  while (pos < offset) {
+    if (offset - pos < 2) {
+      SH_LOG_WARN("sh_bound_check: thumb offset %zu not on instruction boundary", offset);
+      r = SHADOWHOOK_ERRNO_BAD_OFFSET;
+      goto end;
+    }
+    uint16_t inst;
+    memcpy(&inst, code + pos, 2);
     size_t inst_len;
+    bool cur_is_it = false;
 
-    if (sh_util_is_thumb32((uintptr_t)cur)) {
+    if (sh_bound_is_thumb32(inst)) {
       inst_len = 4;
-      // T32 IT-like: no IT in T32 encoding; IT only exists in T16 (0xBFxx).
     } else {
       inst_len = 2;
-      if ((inst & 0xFF00u) == 0xBF00u && (inst & 0x000Fu) != 0x0000u &&
-          (inst & 0x00F0u) != 0x00F0u) {
-        // IT instruction (T1): block size = 4 - trailing zeros of the
-        // nonzero mask (ARM ARM), i.e. 1-4 instructions.
+      if (sh_bound_is_it(inst)) {
+        // IT instruction (T1): block size = 4 - trailing zeros of the nonzero
+        // mask (ARM ARM), i.e. 1-4 instructions.
         uint16_t mask = inst & 0x000Fu;
         it_block_remaining = (mask & 0x1u) ? 4 : (mask & 0x2u) ? 3 : (mask & 0x4u) ? 2 : 1;
         it_block_first = true;
+        cur_is_it = true;
       }
     }
 
-    if ((uintptr_t)cur + inst_len > (uintptr_t)pc) {
+    if (pos + inst_len > offset) {
       // offset falls into the middle of a 32-bit instruction
       SH_LOG_WARN("sh_bound_check: thumb offset %zu splits a 32-bit instruction", offset);
-      return SHADOWHOOK_ERRNO_BAD_OFFSET;
+      r = SHADOWHOOK_ERRNO_BAD_OFFSET;
+      goto end;
     }
 
-    bool cur_is_it = (2 == inst_len) && (inst & 0xFF00u) == 0xBF00u && (inst & 0x000Fu) != 0x0000u &&
-                     (inst & 0x00F0u) != 0x00F0u;
-    cur = (uint16_t *)((uintptr_t)cur + inst_len);
+    pos += inst_len;
     if (cur_is_it) {
       // The IT instruction itself is only allowed when it is the target. Once
       // the scan has passed it, every following member is inside the block.
@@ -95,42 +135,57 @@ int sh_bound_check(uintptr_t sym_addr, size_t sym_size, size_t offset) {
     }
   }
 
-  if ((uintptr_t)cur != (uintptr_t)pc) {
-    SH_LOG_WARN("sh_bound_check: thumb offset %zu not on instruction boundary", offset);
-    return SHADOWHOOK_ERRNO_BAD_OFFSET;
-  }
-
   // the instruction just before the target started an IT block and the target
   // is one of its conditional members (it_block_first is only true when the
   // IT instruction itself is at the target, which is allowed)
   if (it_block_remaining > 0 && !it_block_first) {
     SH_LOG_WARN("sh_bound_check: thumb offset %zu is inside an IT block", offset);
-    return SHADOWHOOK_ERRNO_BAD_OFFSET;
+    r = SHADOWHOOK_ERRNO_BAD_OFFSET;
+    goto end;
   }
 
-  // Check selected branch/system encodings at the target. This is not
-  // a code-versus-data classifier.
-  uint16_t inst = *pc;
-  if (sh_util_is_thumb32((uintptr_t)pc)) {
-    uint16_t high = inst;
-    uint16_t low = *((uint16_t *)pc + 1);
-    // BL/BLX (T1/T2): 11110 S imm10H 1 J1 1 J2 imm10L
-    if ((high & 0xF800u) == 0xF000u && (low & 0xD000u) == 0xD000u) {
-      SH_LOG_WARN("sh_bound_check: thumb offset %zu is BL/BLX", offset);
-      return SHADOWHOOK_ERRNO_BAD_OFFSET;
+  // The target instruction must be fully inside the symbol range.
+  if (sym_size - offset < 2) {
+    SH_LOG_WARN("sh_bound_check: thumb offset %zu has a truncated instruction", offset);
+    r = SHADOWHOOK_ERRNO_BAD_OFFSET;
+    goto end;
+  }
+  uint16_t inst;
+  sh_switch_read_orig_code(sym_addr + offset, &inst, 2);
+  if (sh_bound_is_thumb32(inst)) {
+    if (sym_size - offset < 4) {
+      SH_LOG_WARN("sh_bound_check: thumb offset %zu has a truncated 32-bit instruction", offset);
+      r = SHADOWHOOK_ERRNO_BAD_OFFSET;
+      goto end;
     }
-
+    uint16_t pair[2];
+    sh_switch_read_orig_code(sym_addr + offset, pair, 4);
+    uint16_t high = pair[0];
+    uint16_t low = pair[1];
+    // BL/BLX (T1/T2): 11110 S imm10H 11 J1 x J2 imm10L
+    if ((high & 0xF800u) == 0xF000u && (low & 0xC000u) == 0xC000u) {
+      SH_LOG_WARN("sh_bound_check: thumb offset %zu is BL/BLX", offset);
+      r = SHADOWHOOK_ERRNO_BAD_OFFSET;
+      goto end;
+    }
   } else {
-    // T16 BL/BLX: 11100... / 11101... prefixes handled as 32-bit prefix above;
-    // standalone T16 SVC: 11011111
+    // T16 SVC: 11011111; T16 BLX (register): 010001 111 Rm 000
     if ((inst & 0xFF00u) == 0xDF00u) {
       SH_LOG_WARN("sh_bound_check: thumb offset %zu is SVC", offset);
-      return SHADOWHOOK_ERRNO_BAD_OFFSET;
+      r = SHADOWHOOK_ERRNO_BAD_OFFSET;
+      goto end;
     }
-    // T16 conditional branch B<c>: 1101 cccc (not in IT block handled above,
-    // branches themselves are safe to relocate by the rewrite engine)
+    if ((inst & 0xFF87u) == 0x4780u) {
+      SH_LOG_WARN("sh_bound_check: thumb offset %zu is BLX", offset);
+      r = SHADOWHOOK_ERRNO_BAD_OFFSET;
+      goto end;
+    }
+    // T16 conditional branch B<c>: 1101 cccc (branches themselves are safe to
+    // relocate by the rewrite engine)
   }
 
-  return 0;
+end:
+  if (NULL != code) free(code);
+  return r;
 #endif
 }

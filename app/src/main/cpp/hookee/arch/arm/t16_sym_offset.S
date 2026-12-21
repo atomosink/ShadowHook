@@ -57,10 +57,10 @@ END(test_t16_sym_offset_it)
 
 // thumb: T32 (4-byte) instruction function for split/negative tests.
 //   0   nop                 (T16, 2B)
-//   2   ldr.w r2, [r3]      (T32, 4B: offset 4 splits it)
+//   2   add.w r0, r0, r1    (T32, 4B: offset 4 splits it)
 //   6   bx   lr             (T16, 2B)
 ENTRY_GLOBAL_THUMB(test_t16_sym_offset_t32)
     nop
-    ldr.w    r2, [r3]
+    add.w    r0, r0, r1
     bx       lr
 END(test_t16_sym_offset_t32)

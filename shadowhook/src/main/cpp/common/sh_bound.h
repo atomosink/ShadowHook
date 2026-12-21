@@ -32,12 +32,14 @@
 // symbol at `sym_addr` with size `sym_size`.
 //
 // Checks:
-// - offset is within the symbol range [0, sym_size)
+// - offset is within the symbol range [0, sym_size) and the target instruction
+//   (and every instruction scanned from symbol start) is fully inside the symbol
 // - offset falls on an instruction boundary when decoding linearly from sym_addr
+//   (thumb reads original instructions from existing hook backups)
 // - the instruction at the offset is safe to relocate:
-//   - arm64: always safe if boundary-aligned (rewrite engine handles PC-relative)
+//   - arm64 / a32: 4-byte aligned (rewrite engine handles PC-relative)
 //   - thumb: not inside an IT block (except at the IT block start),
-//            subject to the branch/system-instruction checks below.
+//            not BL/BLX/SVC.
 // This check does not distinguish inline data from instructions.
 //
 // Returns 0 on success, or SHADOWHOOK_ERRNO_* on failure.

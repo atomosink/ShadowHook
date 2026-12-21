@@ -211,13 +211,14 @@ typedef enum
     SHADOWHOOK_MODE_UNIQUE = 1
 } shadowhook_mode_t;
 
-int shadowhook_init(shadowhook_mode_t mode, bool debuggable, int nothing_fd);
+int shadowhook_init(shadowhook_mode_t mode, bool debuggable);
+int shadowhook_init_2(shadowhook_mode_t mode, bool debuggable, int nothing_fd);
 ```
 
 **参数**
 - `mode`：默认 hook 模式。
 - `debuggable`：是否开启调试日志。
-- `nothing_fd`（可为 `-1`）：已打开的 memfd 文件描述符，其内容为合法的 ELF，用于替代 `libshadowhook_nothing.so`。指定后 linker 通过 `android_dlopen_ext` 的 `ANDROID_DLEXT_USE_LIBRARY_FD` 从该 fd 加载，而不从磁盘读取（仅在 Android 5.0 及以上生效；fd 所有权仍属于调用方，初始化期间必须保持有效；初始化返回后，无论成功或失败，均由调用方在不再需要时关闭）。传 `-1` 时按常规从磁盘加载。
+- `nothing_fd`（可为 `-1`，仅 `shadowhook_init_2`）：已打开的 memfd 文件描述符，其内容为合法的 ELF，用于替代 `libshadowhook_nothing.so`。指定后 linker 通过 `android_dlopen_ext` 的 `ANDROID_DLEXT_USE_LIBRARY_FD` 从该 fd 加载，而不从磁盘读取（仅在 Android 5.0 及以上生效；fd 所有权仍属于调用方，初始化期间必须保持有效；初始化返回后，无论成功或失败，均由调用方在不再需要时关闭）。传 `-1` 时按常规从磁盘加载。`shadowhook_init()` 等价于 `shadowhook_init_2(mode, debuggable, -1)`。
 
 **返回值**
 - `0`：成功

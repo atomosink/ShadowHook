@@ -443,10 +443,11 @@ ENTRY_GLOBAL_ARM(test_a64_instr_tbz)
     ret
 END(test_a64_instr_tbz)
 
+.globl test_a64_helper_hidden_tail
 ENTRY_HIDDEN_ARM(test_a64_helper_hidden_tail)
     add      x0, x0, x1
     ret
-END(test_a64_helper_global_tail)
+END(test_a64_helper_hidden_tail)
 
 // LDR X17; BR X17
 ENTRY_GLOBAL_ARM(test_a64_ldr_x17)

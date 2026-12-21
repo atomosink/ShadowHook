@@ -65,6 +65,7 @@ static size_t sh_linker_soinfo_offset_phnum = SIZE_MAX;
 static size_t sh_linker_soinfo_offset_constructors_called = SIZE_MAX;
 static pid_t sh_linker_soinfo_offset_scan_tid = 0;
 static bool sh_linker_soinfo_offset_scan_ok = false;
+static bool sh_linker_monitor_available = false;
 
 // >= Android 5.0. hook soinfo::call_constructors() and soinfo::call_destructors()
 #define SH_LINKER_SYM_CALL_CONSTRUCTORS_L "__dl__ZN6soinfo16CallConstructorsEv"
@@ -593,6 +594,7 @@ static int sh_linker_hook_call_ctors_dtors(sh_addr_info_t *call_ctors_addr_info,
     }
     handle = android_dlopen_ext_func(SH_LINKER_SHADOWHOOK_NOTHING_BASE_NAME, RTLD_NOW, &info);
     SH_LOG_INFO("linker: android_dlopen_ext nothing.so (fd %d) handle = %" PRIxPTR, nothing_fd, (uintptr_t)handle);
+    if (__predict_true(NULL != handle)) dlclose(handle);
   } else {
     handle = dlopen(SH_LINKER_SHADOWHOOK_NOTHING_BASE_NAME, RTLD_NOW);
     if (__predict_true(NULL != handle)) dlclose(handle);
@@ -695,19 +697,31 @@ end:
 }
 
 int sh_linker_init(int nothing_fd) {
+  int r = -1;
   // only init for >= Android 5.0
 #ifdef SH_CONFIG_COMPATIBLE_WITH_ARM_ANDROID_4_X
   int api_level = sh_util_get_api_level();
-  if (__predict_false(api_level < __ANDROID_API_L__)) return 0;
+  if (__predict_false(api_level < __ANDROID_API_L__)) {
+    r = 0;
+    goto end;
+  }
 #endif
 
   // get linker's soinfo::call_constructors(), soinfo::call_destructors() and g_dl_mutex
   sh_addr_info_t call_ctors_addr_info, call_dtors_addr_info;
   pthread_mutex_t *g_dl_mutex;
-  if (0 != sh_linker_get_symbol_info(&call_ctors_addr_info, &call_dtors_addr_info, &g_dl_mutex)) return -1;
+  if (0 != sh_linker_get_symbol_info(&call_ctors_addr_info, &call_dtors_addr_info, &g_dl_mutex)) goto end;
 
   // hook soinfo::call_constructors() and soinfo::call_destructors()
-  return sh_linker_hook_call_ctors_dtors(&call_ctors_addr_info, &call_dtors_addr_info, g_dl_mutex, nothing_fd);
+  r = sh_linker_hook_call_ctors_dtors(&call_ctors_addr_info, &call_dtors_addr_info, g_dl_mutex, nothing_fd);
+
+end:
+  __atomic_store_n(&sh_linker_monitor_available, 0 == r, __ATOMIC_RELEASE);
+  return r;
+}
+
+bool sh_linker_is_monitor_available(void) {
+  return __atomic_load_n(&sh_linker_monitor_available, __ATOMIC_ACQUIRE);
 }
 
 int sh_linker_register_dl_init_callback(shadowhook_dl_info_t pre, shadowhook_dl_info_t post, void *data) {

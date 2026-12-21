@@ -211,13 +211,14 @@ typedef enum
     SHADOWHOOK_MODE_UNIQUE = 1
 } shadowhook_mode_t;
 
-int shadowhook_init(shadowhook_mode_t mode, bool debuggable, int nothing_fd);
+int shadowhook_init(shadowhook_mode_t mode, bool debuggable);
+int shadowhook_init_2(shadowhook_mode_t mode, bool debuggable, int nothing_fd);
 ```
 
 **Parameters**
 - `mode`: Default hook mode.
 - `debuggable`: Whether to enable debug logs.
-- `nothing_fd` (can be `-1`): File descriptor of an opened memfd containing a valid ELF to use for `libshadowhook_nothing.so`. When specified, the linker loads it via `android_dlopen_ext` with `ANDROID_DLEXT_USE_LIBRARY_FD` instead of reading from disk (only effective on Android 5.0 and above; the caller retains ownership of the fd, must keep it valid throughout initialization, and should close it afterward when no longer needed, regardless of success or failure). Pass `-1` to load from disk as usual.
+- `nothing_fd` (can be `-1`, `shadowhook_init_2` only): File descriptor of an opened memfd containing a valid ELF to use for `libshadowhook_nothing.so`. When specified, the linker loads it via `android_dlopen_ext` with `ANDROID_DLEXT_USE_LIBRARY_FD` instead of reading from disk (only effective on Android 5.0 and above; the caller retains ownership of the fd, must keep it valid throughout initialization, and should close it afterward when no longer needed, regardless of success or failure). Pass `-1` to load from disk as usual. `shadowhook_init()` is equivalent to `shadowhook_init_2(mode, debuggable, -1)`.
 
 **Return Value**
 - `0`: Success

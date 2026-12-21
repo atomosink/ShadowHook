@@ -60,7 +60,7 @@ const char *shadowhook_get_version(void) {
   return "shadowhook version " SHADOWHOOK_VERSION;
 }
 
-int shadowhook_init(shadowhook_mode_t default_mode, bool debuggable, int nothing_fd) {
+int shadowhook_init_2(shadowhook_mode_t default_mode, bool debuggable, int nothing_fd) {
   bool do_init = false;
 
 #define GOTO_END(errnum)                                                \
@@ -117,6 +117,10 @@ int shadowhook_init(shadowhook_mode_t default_mode, bool debuggable, int nothing
                      shadowhook_get_version(), mode_str, debuggable ? "true" : "false", init_errno,
                      do_init ? "yes" : "no");
   SH_ERRNO_SET_RET_ERRNUM(init_errno);
+}
+
+int shadowhook_init(shadowhook_mode_t default_mode, bool debuggable) {
+  return shadowhook_init_2(default_mode, debuggable, -1);
 }
 
 static int shadowhook_check_avail(void) {
@@ -461,7 +465,7 @@ void *shadowhook_intercept_sym_addr_offset(void *sym_addr, size_t offset, shadow
     r = SHADOWHOOK_ERRNO_INVALID_ARG;
   } else if (0 != (r = sh_linker_get_addr_info_by_addr(&addr_info, sym_addr, true, true, false))) {
     // addr_info filled for logging only; fall through
-  } else if (0 != (r = sh_bound_check(SH_UTIL_CLEAR_BIT0((uintptr_t)sym_addr), addr_info.dli_ssize, offset))) {
+  } else if (0 != (r = sh_bound_check((uintptr_t)sym_addr, addr_info.dli_ssize, offset))) {
     // fall through
   } else {
     r = 0;
@@ -500,9 +504,9 @@ void *shadowhook_intercept_sym_offset(const char *lib_name, const char *sym_name
   }
 
   // OK
-  SH_LOG_INFO("shadowhook: intercept_sym_offset(%s, %s + %zu) OK. return: %p", lib_name, sym_name, offset,
-              (void *)task);
-  SH_ERRNO_SET_RET(SHADOWHOOK_ERRNO_OK, (void *)task);
+  SH_LOG_INFO("shadowhook: intercept_sym_offset(%s, %s + %zu) OK. return: %p. %d - %s", lib_name, sym_name,
+              offset, (void *)task, r, sh_errno_to_errmsg(r));
+  SH_ERRNO_SET_RET(r, (void *)task);
 
 err:
   SH_LOG_ERROR("shadowhook: intercept_sym_offset(%s, %s + %zu) FAILED. %d - %s", lib_name, sym_name, offset, r,
@@ -642,6 +646,7 @@ static int shadowhook_check_callback(shadowhook_dl_info_t pre, shadowhook_dl_inf
   if (__predict_false(sh_util_get_api_level() < __ANDROID_API_L__)) return SHADOWHOOK_ERRNO_NOT_SUPPORT;
 #endif
   if (__predict_false(0 != (r = shadowhook_check_avail()))) return r;
+  if (__predict_false(!sh_linker_is_monitor_available())) return SHADOWHOOK_ERRNO_INIT_LINKER;
 
   return 0;
 }

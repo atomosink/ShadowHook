@@ -31,6 +31,7 @@
 #include "shadowhook.h"
 
 int sh_linker_init(int nothing_fd);
+bool sh_linker_is_monitor_available(void);
 
 // for Android 4.x
 #ifdef SH_CONFIG_COMPATIBLE_WITH_ARM_ANDROID_4_X

@@ -5,6 +5,7 @@
         shadowhook_get_version;
 
         shadowhook_init;
+        shadowhook_init_2;
         shadowhook_get_init_errno;
 
         shadowhook_get_mode;

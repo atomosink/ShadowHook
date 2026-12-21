@@ -206,6 +206,29 @@ void sh_switch_init(void) {
                      SH_SWITCH_GLUE_LAUNCHER_SZ, 0);
 }
 
+void sh_switch_read_orig_code(uintptr_t addr, void *buf, size_t len) {
+  if (0 == len) return;
+
+  uintptr_t req_end = addr + len;
+  pthread_mutex_lock(&sh_switches_lock);
+  memcpy(buf, (const void *)addr, len);
+  sh_switch_t *sw, *tmp;
+  RB_FOREACH_SAFE(sw, sh_switch_tree, &sh_switches, tmp) {
+    if (0 == sw->inst.backup_len) continue;
+    uintptr_t start = sw->target_addr;
+#if defined(__arm__)
+    if (SH_UTIL_IS_THUMB(start)) start = SH_UTIL_CLEAR_BIT0(start);
+#endif
+    uintptr_t end = start + sw->inst.backup_len;
+    if (end <= addr || start >= req_end) continue;
+    uintptr_t copy_start = start > addr ? start : addr;
+    uintptr_t copy_end = end < req_end ? end : req_end;
+    memcpy((uint8_t *)buf + (copy_start - addr), sw->inst.backup + (copy_start - start),
+           copy_end - copy_start);
+  }
+  pthread_mutex_unlock(&sh_switches_lock);
+}
+
 static void sh_switch_inst_set_orig_addr(uintptr_t addr, void *arg) {
   uintptr_t *pkg = (uintptr_t *)arg;
   sh_switch_t *self = (sh_switch_t *)*pkg++;
@@ -221,8 +244,10 @@ static void sh_switch_inst_set_orig_addr(uintptr_t addr, void *arg) {
 static int sh_switch_inst_hook(sh_switch_t *self, uintptr_t new_addr, uintptr_t *orig_addr,
                                uintptr_t *orig_addr2, sh_recorder_trace_t *trace) {
   uintptr_t pkg[3] = {(uintptr_t)self, (uintptr_t)orig_addr, (uintptr_t)orig_addr2};
+  pthread_mutex_lock(&sh_switches_lock);
   int r = sh_inst_hook(&self->inst, self->target_addr, &self->addr_info, new_addr,
                        new_addr == self->glue_launcher_addr, sh_switch_inst_set_orig_addr, pkg, trace);
+  pthread_mutex_unlock(&sh_switches_lock);
   if (0 == r) {
     self->start_addr = new_addr;
     if (new_addr == self->glue_launcher_addr) {
@@ -233,8 +258,10 @@ static int sh_switch_inst_hook(sh_switch_t *self, uintptr_t new_addr, uintptr_t 
 }
 
 static int sh_switch_inst_rehook(sh_switch_t *self, uintptr_t new_addr, sh_recorder_trace_t *trace) {
+  pthread_mutex_lock(&sh_switches_lock);
   int r = sh_inst_rehook(&self->inst, self->target_addr, &self->addr_info, new_addr,
                          new_addr == self->glue_launcher_addr, trace);
+  pthread_mutex_unlock(&sh_switches_lock);
   if (0 == r) {
     self->start_addr = new_addr;
     if (new_addr == self->glue_launcher_addr) {
@@ -249,7 +276,9 @@ static bool sh_switch_is_hooked(sh_switch_t *self) {
 }
 
 static int sh_switch_inst_unhook(sh_switch_t *self) {
+  pthread_mutex_lock(&sh_switches_lock);
   int r = sh_inst_unhook(&self->inst, self->target_addr, (uintptr_t)self->addr_info.dli_fbase);
+  pthread_mutex_unlock(&sh_switches_lock);
   if (0 != r) return r;
 
   if (self->addr_info.is_proc_start) sh_safe_set_orig_addr(self->target_addr, 0);

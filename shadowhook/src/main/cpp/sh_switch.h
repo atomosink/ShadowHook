@@ -33,6 +33,10 @@ void shadowhook_interceptor_caller(void *ctx, shadowhook_cpu_context_t *cpu_cont
 
 void sh_switch_init(void);
 
+// Copy original (pre-hook/intercept) instruction bytes for [addr, addr + len)
+// into buf, restoring bytes that were overwritten by active switches.
+void sh_switch_read_orig_code(uintptr_t addr, void *buf, size_t len);
+
 int sh_switch_hook(uintptr_t target_addr, sh_addr_info_t *addr_info, uintptr_t new_addr, uintptr_t *orig_addr,
                    size_t flags, sh_recorder_trace_t *trace);
 int sh_switch_unhook(uintptr_t target_addr, uintptr_t new_addr, size_t flags, sh_recorder_trace_t *trace);
